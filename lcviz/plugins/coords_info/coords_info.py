@@ -1,6 +1,7 @@
 import numpy as np
 
 from glue.core.subset_group import GroupedSubset
+from glue.viewers.common.line_layers import BaseLineLayerArtist
 from glue_jupyter.bqplot.image.layer_artist import BqplotImageSubsetLayerArtist
 from jdaviz.configs.imviz.plugins.coords_info import CoordsInfo
 
@@ -11,13 +12,14 @@ __all__ = []
 
 def _lc_viewer_update(self, viewer, x, y, mouseevent=True):
     """CoordsInfo update handler for TimeScatterView and PhaseScatterView."""
-    if not len(viewer.state.layers):
+    light_curves = viewer.data()
+    if not light_curves:
         return
 
     is_phase = isinstance(viewer, PhaseScatterView)
     # TODO: update with display_unit when supported in lcviz
     x_unit = '' if is_phase else str(viewer.time_unit)
-    y_unit = str(viewer.data()[0].flux.unit)
+    y_unit = str(light_curves[0].flux.unit)
 
     def _cursor_fallback():
         self._dict['axes_x'] = x
@@ -58,7 +60,7 @@ def _lc_viewer_update(self, viewer, x, y, mouseevent=True):
     closest_icon = None
     closest_lyr = None
     for lyr in viewer.layers:
-        if isinstance(lyr.layer, GroupedSubset):
+        if isinstance(lyr.layer, GroupedSubset) or isinstance(lyr, BaseLineLayerArtist):
             continue
         if self.dataset.selected == 'auto' and not lyr.visible:
             continue

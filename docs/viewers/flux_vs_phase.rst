@@ -17,6 +17,10 @@ for each ephemeris component added.
 The x-axis spans [-0.5, 0.5] in phase units by default, and the viewer stays
 synchronized with the time viewer through the shared ephemeris.
 
+Images and spectra with observation times can also be plotted as vertical lines.
+Their positions are folded with the viewer's ephemeris; see
+:ref:`lcviz-viewer-time` for the metadata and time-reference requirements.
+
 UI Access
 =========
 

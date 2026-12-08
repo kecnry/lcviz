@@ -1,6 +1,7 @@
 import numpy as np
 
 from glue.viewers.scatter.state import ScatterViewerState
+from glue.viewers.common.line_layers import LineLayerState
 
 __all__ = ['ScatterViewerState']
 
@@ -15,7 +16,12 @@ class ScatterViewerState(ScatterViewerState):
 
         ax_min, ax_max = np.inf, -np.inf
         for layer in self.layers:
-            ax_data = layer.layer.data.get_data(getattr(self, att))
+            if isinstance(layer, LineLayerState):
+                if ax == 'y' or not layer.visible:
+                    continue
+                ax_data = self._line_layer_positions(layer.layer)
+            else:
+                ax_data = layer.layer.data.get_data(getattr(self, att))
             if len(ax_data) > 0:
                 ax_min = min(ax_min, np.nanmin(ax_data))
                 ax_max = max(ax_max, np.nanmax(ax_data))
@@ -42,13 +48,20 @@ class ScatterViewerState(ScatterViewerState):
             if not layer.visible:  # pragma: no cover
                 continue
 
-            x_data = layer.layer.data.get_data(self.x_att)
-            y_data = layer.layer.data.get_data(self.y_att)
+            if isinstance(layer, LineLayerState):
+                x_data = self._line_layer_positions(layer.layer)
+            else:
+                x_data = layer.layer.data.get_data(self.x_att)
+                y_data = layer.layer.data.get_data(self.y_att)
+                if len(y_data):
+                    y_min = min(y_min, np.nanmin(y_data))
+                    y_max = max(y_max, np.nanmax(y_data))
+            if len(x_data):
+                x_min = min(x_min, np.nanmin(x_data))
+                x_max = max(x_max, np.nanmax(x_data))
 
-            x_min = min(x_min, np.nanmin(x_data))
-            x_max = max(x_max, np.nanmax(x_data))
-            y_min = min(y_min, np.nanmin(y_data))
-            y_max = max(y_max, np.nanmax(y_data))
+        if not np.all(np.isfinite([x_min, x_max, y_min, y_max])):
+            return
 
         x_lim_helper = getattr(self, 'x_lim_helper')
         x_lim_helper.lower = x_min

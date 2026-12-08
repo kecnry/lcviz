@@ -1,9 +1,12 @@
+import numpy as np
+
 from glue.core.subset import Subset
 from glue.config import data_translator
 from glue.core import BaseData
 from glue.core.exceptions import IncompatibleAttribute
 from glue.core.roi import RangeROI
 from glue.core.subset_group import GroupedSubset
+from glue.viewers.common.line_layers import LineLayerState
 
 from glue_jupyter.bqplot.scatter import BqplotScatterView
 
@@ -11,6 +14,7 @@ from astropy import units as u
 from astropy.time import Time
 
 from jdaviz.core.registries import viewer_registry
+from jdaviz.core.line_layers import ComputedVerticalLineLayerArtist, add_vertical_line_layer
 from jdaviz.configs.cubeviz.plugins.viewers import (CubevizImageView,
                                                     WithSliceIndicator, WithSliceSelection)
 from jdaviz.configs.default.plugins.viewers import JdavizViewerMixin
@@ -18,6 +22,7 @@ from jdaviz.configs.specviz.plugins.viewers import Spectrum1DViewer
 from jdaviz.utils import get_subset_type
 
 from lcviz.state import ScatterViewerState
+from lcviz.events import EphemerisChangedMessage
 from lcviz.utils import is_lc, is_tpf
 
 from lightkurve import LightCurve
@@ -42,7 +47,7 @@ class TimeScatterView(JdavizViewerMixin, WithSliceIndicator, BqplotScatterView):
     default_class = LightCurve
     _state_cls = ScatterViewerState
 
-    _native_mark_classnames = ('Image', 'ImageGL', 'Scatter', 'ScatterGL')
+    _native_mark_classnames = ('Image', 'ImageGL', 'Scatter', 'ScatterGL', 'Lines')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -59,7 +64,29 @@ class TimeScatterView(JdavizViewerMixin, WithSliceIndicator, BqplotScatterView):
         self._clean_error = lambda: Spectrum1DViewer._clean_error(self)
         self.density_map = kwargs.get('density_map', False)
 
-        self.data_menu._obj.dataset.add_filter(is_lc)
+        self.state._line_layer_positions = self.line_layer_positions
+        self.state.add_callback('layers', self._refresh_observation_lines)
+        self.data_menu._obj.dataset.add_filter(self._is_supported_data)
+
+    def _is_supported_data(self, data):
+        return is_lc(data) or data.meta.get('_jdaviz_observation_time') is not None
+
+    def line_layer_positions(self, layer):
+        if isinstance(layer, Subset):
+            return []
+        time = layer.meta['_jdaviz_observation_time']
+        for state in self.state.layers:
+            data = state.layer
+            if isinstance(data, BaseData) and is_lc(data):
+                reference_time = data.meta['reference_time']
+                unit = u.Unit(data.get_component('dt').units)
+                return [(time - reference_time).to_value(unit)]
+        return []
+
+    def _refresh_observation_lines(self, *args):
+        for artist in self.layers:
+            if isinstance(artist, ComputedVerticalLineLayerArtist):
+                artist.update()
 
     @property
     def slice_component_label(self):
@@ -88,6 +115,8 @@ class TimeScatterView(JdavizViewerMixin, WithSliceIndicator, BqplotScatterView):
         # jdaviz/configs/specviz/plugins/viewers.py
         # to support non-spectral viewers.
         for layer_state in self.state.layers:
+            if isinstance(layer_state, LineLayerState):
+                continue
             if hasattr(layer_state, 'layer'):
                 lyr = layer_state.layer
                 # For raw data, just include the data itself
@@ -119,6 +148,8 @@ class TimeScatterView(JdavizViewerMixin, WithSliceIndicator, BqplotScatterView):
         return data
 
     def _apply_layer_defaults(self, layer_state):
+        if isinstance(layer_state, LineLayerState):
+            return
         if getattr(layer_state.layer, 'meta', {}).get('Plugin', None) == 'Binning':
             # increased size of binned results, by default
             layer_state.size = 5
@@ -127,13 +158,16 @@ class TimeScatterView(JdavizViewerMixin, WithSliceIndicator, BqplotScatterView):
     def set_plot_axes(self):
         # set which components should be plotted
         dc = [dci for dci in self.jdaviz_app.data_collection
-              if 'dt' in [str(c) for c in dci.components]]
+              if is_lc(dci) and 'dt' in [str(c) for c in dci.components]]
         if not len(dc):
             return
         component_labels = [comp.label for comp in dc[0].components]
 
         # Get data to be used for axes labels
-        light_curve = self.data()[0]
+        light_curves = self.data()
+        if not light_curves:
+            return
+        light_curve = light_curves[0]
         self._set_plot_x_axes(dc, component_labels, light_curve)
         self._set_plot_y_axes(dc, component_labels, light_curve)
 
@@ -183,6 +217,8 @@ class TimeScatterView(JdavizViewerMixin, WithSliceIndicator, BqplotScatterView):
         self.figure.axes[1].num_ticks = 5
 
     def _expected_subset_layer_default(self, layer_state):
+        if isinstance(layer_state, LineLayerState):
+            return
         if get_subset_type(layer_state.layer) == 'spatial':
             # do not show spatial subsets in time or phase viewers
             layer_state.visible = False
@@ -211,11 +247,23 @@ class TimeScatterView(JdavizViewerMixin, WithSliceIndicator, BqplotScatterView):
         result : bool
             `True` if successful, `False` otherwise.
         """
+        if not is_lc(data) and '_jdaviz_observation_time' in data.meta:
+            time = data.meta['_jdaviz_observation_time']
+            if not isinstance(time, Time) or not time.isscalar or not np.isfinite(time.jd):
+                raise ValueError("_jdaviz_observation_time must be a finite scalar astropy Time")
+            if data in self._layer_artist_container:
+                return True
+            add_vertical_line_layer(self, data, color=color, alpha=alpha,
+                                    artist_cls=ComputedVerticalLineLayerArtist, **layer_state)
+            self.state.reset_limits()
+            return True
+
         result = super().add_data(data, color, alpha, **layer_state)
 
         for layer in self.layers:
             # optionally render as a density map
-            layer.state.density_map = self.density_map
+            if not isinstance(layer.state, LineLayerState):
+                layer.state.density_map = self.density_map
 
         # Set default linewidth on any created subset layers
         for layer in self.state.layers:
@@ -252,6 +300,21 @@ class PhaseScatterView(TimeScatterView):
     def __init__(self, *args, **kwargs):
         self._ephemeris_component = 'default'
         super().__init__(*args, **kwargs)
+        self.session.hub.subscribe(self, EphemerisChangedMessage,
+                                   handler=self._on_ephemeris_changed)
+
+    def line_layer_positions(self, layer):
+        times = super().line_layer_positions(layer)
+        return [self.times_to_phases(times[0])] if times else []
+
+    def _on_ephemeris_changed(self, msg):
+        if msg.ephemeris_label == self._ephemeris_component:
+            self._refresh_observation_lines()
+
+    def clone_viewer(self):
+        clone = super().clone_viewer()
+        clone._obj.glue_viewer._refresh_observation_lines()
+        return clone
 
     @property
     def ephemeris(self):

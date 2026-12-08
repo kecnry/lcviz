@@ -388,8 +388,8 @@ class Ephemeris(PluginTemplateMixin, DatasetSelectMixin):
         loaded_layers = pv.data_menu.data_labels_loaded
 
         for data in dc:
-            if data.ndim > 1:
-                # skip image/cube entries
+            if not is_lc(data) and data.label not in visible_layers:
+                # Only carry over non-light curves already shown in the time viewer.
                 continue
             visible = data.label in visible_layers
             if data.label not in loaded_layers and data.label in pv.data_menu._obj.dataset.choices:
