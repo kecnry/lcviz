@@ -5,7 +5,7 @@ from astropy.time import Time
 from glue.core import Data
 from numpy.testing import assert_allclose
 
-from jdaviz.core.line_layers import ComputedVerticalLineLayerArtist
+from lcviz.viewers import ComputedVerticalLineLayerArtist
 
 
 @pytest.mark.parametrize('helper_name', ['helper', 'deconfigged_helper'])

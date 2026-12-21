@@ -9,12 +9,13 @@ from glue.core.subset_group import GroupedSubset
 from glue.viewers.common.line_layers import LineLayerState
 
 from glue_jupyter.bqplot.scatter import BqplotScatterView
+from glue_jupyter.bqplot.common.line_layers import BqplotVerticalLineLayerArtist
 
 from astropy import units as u
 from astropy.time import Time
 
 from jdaviz.core.registries import viewer_registry
-from jdaviz.core.line_layers import ComputedVerticalLineLayerArtist, add_vertical_line_layer
+from jdaviz.core.line_layers import add_vertical_line_layer
 from jdaviz.configs.cubeviz.plugins.viewers import (CubevizImageView,
                                                     WithSliceIndicator, WithSliceSelection)
 from jdaviz.configs.default.plugins.viewers import JdavizViewerMixin
@@ -28,6 +29,14 @@ from lcviz.utils import is_lc, is_tpf
 from lightkurve import LightCurve
 
 __all__ = ['TimeScatterView', 'PhaseScatterView', 'CubeView']
+
+
+class ComputedVerticalLineLayerArtist(BqplotVerticalLineLayerArtist):
+    """Vertical lines using the viewer's computed x positions."""
+
+    def compute_line_positions(self):
+        positions = np.asarray(self.view.line_layer_positions(self.layer)).ravel()
+        return np.unique(positions[np.isfinite(positions)])
 
 
 @viewer_registry("lcviz-time-viewer", label="flux-vs-time")
